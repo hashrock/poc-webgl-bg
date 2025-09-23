@@ -252,6 +252,7 @@ const initialParameters: ParameterRecord = {
   impulseRadius: 0.12,
   impulseStrength: 1.6,
   exposure: 1.4,
+  autoForceStrength: 0.4,
 }
 
 export const navierStokesEffect: EffectDefinition = {
@@ -313,6 +314,15 @@ export const navierStokesEffect: EffectDefinition = {
       max: 3.0,
       step: 0.05,
       defaultValue: initialParameters.exposure as number,
+    },
+    {
+      key: 'autoForceStrength',
+      label: 'Auto Force Strength',
+      kind: 'range',
+      min: 0.0,
+      max: 1.5,
+      step: 0.05,
+      defaultValue: initialParameters.autoForceStrength as number,
     },
   ],
   create: ({ gl, canvas, resources, initialParameters: paramOverrides }): EffectInstance => {
@@ -481,7 +491,7 @@ export const navierStokesEffect: EffectDefinition = {
         setUniformVec2(gl, uniforms.uPoint, force.point[0], force.point[1])
         setUniformVec2(gl, uniforms.uForce, force.force[0], force.force[1])
         setUniform1f(gl, uniforms.uRadius, parameters.impulseRadius as number)
-        setUniform1f(gl, uniforms.uDissipation, parameters.viscosity as number * dt)
+        setUniform1f(gl, uniforms.uDissipation, (parameters.viscosity as number) * dt)
       })
       fluid.velocity.swap()
       unbindTexture(gl, 0)
@@ -502,28 +512,53 @@ export const navierStokesEffect: EffectDefinition = {
       unbindTexture(gl, 0)
     }
 
-    function autoImpulse(elapsed: number) {
-      const angle = elapsed * 0.12
-      const x = 0.5 + 0.25 * Math.cos(angle * 0.9)
-      const y = 0.5 + 0.25 * Math.sin(angle)
-      const color: [number, number, number] = [
-        0.6 + 0.4 * Math.sin(angle * 1.3),
-        0.4 + 0.5 * Math.sin(angle * 0.7 + 1.2),
-        0.7 + 0.3 * Math.sin(angle * 1.7 + 2.0),
-      ]
-      const strength = 0.4
-      const radius = (parameters.impulseRadius as number) * 0.75
+    function autoImpulse(elapsed: number, dt: number) {
+      const orbitAngle = elapsed * 0.18
+      const orbitRadius = 0.28 + 0.12 * Math.sin(elapsed * 0.37)
+      const x = 0.5 + orbitRadius * Math.cos(orbitAngle)
+      const y = 0.5 + orbitRadius * Math.sin(orbitAngle)
 
-      bindTexture(gl, 0, fluid.dye.read.texture)
-      drawPass(dyePass, fluid.dye.write, () => {
-        setUniform1i(gl, dyePass.uniforms.uSource, 0)
-        setUniformVec2(gl, dyePass.uniforms.uPoint, x, y)
-        setUniformVec3(gl, dyePass.uniforms.uColor, color[0], color[1], color[2])
-        setUniform1f(gl, dyePass.uniforms.uRadius, radius)
-        setUniform1f(gl, dyePass.uniforms.uStrength, strength)
-      })
-      fluid.dye.swap()
-      unbindTexture(gl, 0)
+      const tangent = [-Math.sin(orbitAngle), Math.cos(orbitAngle)]
+      const radial = [Math.cos(orbitAngle), Math.sin(orbitAngle)]
+      const baseStrength = parameters.autoForceStrength as number
+
+      const velocityForce: PointerForce = {
+        active: true,
+        point: [x, y],
+        force: [
+          tangent[0] * baseStrength + radial[0] * baseStrength * 0.25,
+          tangent[1] * baseStrength + radial[1] * baseStrength * 0.25,
+        ],
+        color: [
+          0.55 + 0.35 * Math.sin(elapsed * 0.7 + x * 4.0),
+          0.45 + 0.4 * Math.sin(elapsed * 1.3 + y * 3.2 + 1.0),
+          0.7 + 0.25 * Math.cos(elapsed * 1.1 - x * 5.5),
+        ],
+      }
+
+      const secondaryAngle = orbitAngle + 2.0943951
+      const secondaryRadius = 0.18 + 0.08 * Math.sin(elapsed * 0.57 + 1.3)
+      const sx = 0.5 + secondaryRadius * Math.cos(secondaryAngle)
+      const sy = 0.5 + secondaryRadius * Math.sin(secondaryAngle)
+      const secondaryForce: PointerForce = {
+        active: true,
+        point: [sx, sy],
+        force: [
+          -tangent[1] * baseStrength * 0.6,
+          tangent[0] * baseStrength * 0.6,
+        ],
+        color: [
+          0.4 + 0.5 * Math.sin(elapsed * 0.9 + sx * 6.0),
+          0.6 + 0.35 * Math.cos(elapsed * 1.6 + sy * 5.0),
+          0.5 + 0.45 * Math.sin(elapsed * 1.2 + sx * 2.5),
+        ],
+      }
+
+      applyVelocityImpulse(velocityForce, dt)
+      applyDyeImpulse(velocityForce)
+
+      applyVelocityImpulse(secondaryForce, dt)
+      applyDyeImpulse(secondaryForce)
     }
 
     return {
@@ -539,7 +574,7 @@ export const navierStokesEffect: EffectDefinition = {
 
         applyVelocityImpulse(pointer, dt)
         applyDyeImpulse(pointer)
-        autoImpulse(elapsedTime)
+        autoImpulse(elapsedTime, dt)
 
         advectField(fluid.velocity, fluid.velocity, parameters.velocityDissipation as number, dt)
         advectField(fluid.velocity, fluid.dye, parameters.dyeDissipation as number, dt)

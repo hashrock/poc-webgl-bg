@@ -245,6 +245,8 @@ const parametersDefault: ParameterRecord = {
   palette: 'pastel',
   drawRadius: 0.05,
   drawBAmount: 0.25,
+  autoSeedInterval: 1.6,
+  autoSeedAmount: 0.35,
 }
 
 const paletteOptions: Record<string, number> = {
@@ -368,6 +370,24 @@ export const grayScottEffect: EffectDefinition = {
       step: 0.05,
       defaultValue: parametersDefault.drawBAmount as number,
     },
+    {
+      key: 'autoSeedInterval',
+      label: 'Auto Seed Interval',
+      kind: 'range',
+      min: 0.4,
+      max: 4.0,
+      step: 0.1,
+      defaultValue: parametersDefault.autoSeedInterval as number,
+    },
+    {
+      key: 'autoSeedAmount',
+      label: 'Auto Seed Amount',
+      kind: 'range',
+      min: 0.05,
+      max: 0.8,
+      step: 0.05,
+      defaultValue: parametersDefault.autoSeedAmount as number,
+    },
   ],
   create: ({ gl, canvas, resources, initialParameters }): EffectInstance => {
     let width = Math.max(1, canvas.width)
@@ -402,6 +422,8 @@ export const grayScottEffect: EffectDefinition = {
     ])
 
     let field = createField(width, height)
+    let autoSeedTimer = 0
+    let autoSeedCounter = 0
 
     function createField(w: number, h: number): PingPongTarget {
       return resources.createPingPongTarget({ width: w, height: h }) as PingPongTarget
@@ -435,6 +457,8 @@ export const grayScottEffect: EffectDefinition = {
     }
 
     function initializeField(seed: number) {
+      autoSeedTimer = 0
+      autoSeedCounter = 0
       drawPass(
         initPass,
         (uniforms) => {
@@ -449,12 +473,38 @@ export const grayScottEffect: EffectDefinition = {
         initPass,
         (uniforms) => {
           setUniform1f(gl, uniforms.uSeed, seed * 1.618)
-          setUniform1f(gl, uniforms.uScatter, params.noiseStrength as number * 0.7)
+          setUniform1f(gl, uniforms.uScatter, (params.noiseStrength as number) * 0.7)
         },
         field.write.framebuffer,
         field.write,
       )
       field.swap()
+    }
+
+    function autoSeed(deltaTime: number, time: number) {
+      autoSeedTimer += deltaTime
+      const interval = Math.max(0.2, params.autoSeedInterval as number)
+      while (autoSeedTimer >= interval) {
+        autoSeedTimer -= interval
+        autoSeedCounter += 1
+        const seedPhase = time * 0.42 + autoSeedCounter * 1.618
+        const radius = 0.18 + 0.22 * Math.sin(time * 0.9 + autoSeedCounter * 0.73)
+        const px = 0.5 + radius * Math.cos(seedPhase)
+        const py = 0.5 + radius * Math.sin(seedPhase)
+        const amountB = params.autoSeedAmount as number
+        const amountA = -amountB * (0.45 + 0.25 * Math.sin(time * 1.2 + autoSeedCounter))
+        const radiusScale = (params.drawRadius as number) * (0.55 + 0.25 * Math.sin(seedPhase * 1.5))
+        inject([px, py], [amountA, amountB], Math.max(0.01, radiusScale))
+
+        // Spawn a mirrored seed for symmetric structures
+        const mirrorPhase = seedPhase + 3.1415926 * 0.6
+        const mirrorRadius = radius * (0.85 + 0.2 * Math.sin(time * 0.5 + autoSeedCounter * 0.33))
+        const mx = 0.5 + mirrorRadius * Math.cos(mirrorPhase)
+        const my = 0.5 + mirrorRadius * Math.sin(mirrorPhase)
+        const mirrorAmountB = amountB * 0.6
+        const mirrorAmountA = -mirrorAmountB * 0.5
+        inject([mx, my], [mirrorAmountA, mirrorAmountB], Math.max(0.01, radiusScale * 0.8))
+      }
     }
 
     function iterate(dt: number, time: number) {
@@ -496,14 +546,14 @@ export const grayScottEffect: EffectDefinition = {
       unbindTexture(gl, 0)
     }
 
-    function inject(point: [number, number], amounts: [number, number]) {
+    function inject(point: [number, number], amounts: [number, number], radius?: number) {
       bindTexture(gl, 0, field.read.texture)
       drawPass(
         injectPass,
         (uniforms) => {
           setUniform1i(gl, uniforms.uSource, 0)
           setUniform2f(gl, uniforms.uPoint, point[0], point[1])
-          setUniform1f(gl, uniforms.uRadius, params.drawRadius as number)
+          setUniform1f(gl, uniforms.uRadius, radius ?? (params.drawRadius as number))
           if (uniforms.uAmounts) {
             gl.uniform2f(uniforms.uAmounts, amounts[0], amounts[1])
           }
@@ -526,6 +576,7 @@ export const grayScottEffect: EffectDefinition = {
         initializeField(Math.random() * 1000)
       },
       update(deltaTime: number, elapsedTime: number) {
+        autoSeed(deltaTime, elapsedTime)
         iterate(deltaTime, elapsedTime)
         render(elapsedTime)
       },
