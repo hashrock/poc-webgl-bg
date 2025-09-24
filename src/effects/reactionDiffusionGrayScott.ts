@@ -593,8 +593,8 @@ export const grayScottEffect: EffectDefinition = {
       handlePointerEvent(event: EffectPointerEvent) {
         if (event.type === 'down' || (event.type === 'move' && event.state.isDown)) {
           const point: [number, number] = [event.state.ndcX, event.state.ndcY]
-          const amountA = -0.3 * (params.drawBAmount as number) * 0.5
           const amountB = params.drawBAmount as number
+          const amountA = -0.15 * amountB
           inject(point, [amountA, amountB])
         }
       },

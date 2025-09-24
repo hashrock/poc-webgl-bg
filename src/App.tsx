@@ -37,7 +37,6 @@ function App() {
   }, [])
 
   useEffect(() => {
-    if (!canvasRef.current) return
     const renderer = rendererRef.current
     const effect = activeEffect
     if (!renderer || !effect) return
@@ -65,7 +64,7 @@ function App() {
   const renderParameterControl = (parameter: ParameterDefinition) => {
     const value = parameters[parameter.key]
     switch (parameter.kind) {
-      case 'range':
+      case 'range': {
         const numericValue = typeof value === 'number' ? value : parameter.defaultValue
         return (
           <label key={parameter.key} className="control">
@@ -78,11 +77,10 @@ function App() {
               value={numericValue}
               onChange={(event) => handleParameterChange(parameter, Number.parseFloat(event.target.value))}
             />
-            <span className="control-value">
-              {numericValue.toFixed(2)}
-            </span>
+            <span className="control-value">{numericValue.toFixed(2)}</span>
           </label>
         )
+      }
       case 'toggle':
         return (
           <label key={parameter.key} className="control toggle">
@@ -130,7 +128,9 @@ function App() {
     return (
       <div className="fallback">
         <h1>No effects registered</h1>
-        <p>Add EffectDefinition instances under <code>src/effects</code> to get started.</p>
+        <p>
+          Add <code>EffectDefinition</code> instances under <code>src/effects</code> to get started.
+        </p>
       </div>
     )
   }

@@ -521,6 +521,9 @@ export const navierStokesEffect: EffectDefinition = {
       const tangent = [-Math.sin(orbitAngle), Math.cos(orbitAngle)]
       const radial = [Math.cos(orbitAngle), Math.sin(orbitAngle)]
       const baseStrength = parameters.autoForceStrength as number
+      if (baseStrength <= 0.0001) {
+        return
+      }
 
       const velocityForce: PointerForce = {
         active: true,
